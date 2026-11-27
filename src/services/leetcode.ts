@@ -1,84 +1,47 @@
-
 const USERNAME = "hretz";
+const TIME_ZONE = "Asia/Kolkata";
 
-const LEETCODE_GRAPHQL = "https://leetcode.com/graphql";
-const CORS_PROXY = "https://proxy.cors.dev/";
-
-export interface LeetCodeSubmission {
-  id: string;
-  title: string;
-  titleSlug: string;
-  timestamp: string;
-}
-
-interface LeetCodeResponse {
-  data?: {
-    recentAcSubmissionList?: LeetCodeSubmission[] | null;
-  };
-  errors?: { message: string }[];
+export interface LeetCodeData {
+  recent: number[]; // unix seconds of the ~20 most recent accepted submissions
+  calendar: Record<string, number>; // UTC-day bucket -> submission count (past year)
 }
 
 export async function fetchLeetCodeSubmissions(
   username: string = USERNAME
-): Promise<LeetCodeSubmission[]> {
-  const query = `
-    query recentSubmissions {
-      recentAcSubmissionList(username: "${username}", limit: 20) {
-        id
-        title
-        titleSlug
-        timestamp
-      }
-    }
-  `;
+): Promise<LeetCodeData> {
+  const response = await fetch(
+    `/api/leetcode?user=${encodeURIComponent(username)}`
+  );
 
-  const params = new URLSearchParams({ query });
+  const data = await response.json().catch(() => null);
 
-  const url =
-    CORS_PROXY +
-    LEETCODE_GRAPHQL +
-    "?" +
-    params.toString();
-
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(
-      `LeetCode request failed: HTTP ${response.status}`
-    );
+  if (!response.ok || !data) {
+    throw new Error(data?.error || `LeetCode request failed: HTTP ${response.status}`);
   }
 
-  const result: LeetCodeResponse = await response.json();
-
-  if (result.errors?.length) {
-    throw new Error(result.errors[0].message);
-  }
-
-  if (!result.data?.recentAcSubmissionList) {
-    throw new Error(
-      "Could not find this LeetCode profile or its submissions."
-    );
-  }
-
-  return result.data.recentAcSubmissionList;
+  return data as LeetCodeData;
 }
 
-export function getLeetCodeAcceptedDates(
-  submissions: LeetCodeSubmission[]
-): string[] {
-  const dates = new Set<string>();
+function istKey(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
 
-  for (const submission of submissions) {
-    const date = new Date(Number(submission.timestamp) * 1000);
+export function getLeetCodeAcceptedDates(data: LeetCodeData): string[] {
+  // 1) Exact timestamps -> exact IST days
+  const dates = new Set<string>(data.recent.map((ts) => istKey(new Date(ts * 1000))));
+  const oldestRecent = [...dates].sort()[0];
 
-    const localDate = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-
-    dates.add(localDate);
+  // 2) Yearly calendar for older history, only for days before the oldest
+  //    recent solve (so UTC-vs-IST bucketing can't distort recent days).
+  for (const [ts, count] of Object.entries(data.calendar)) {
+    if (count <= 0) continue;
+    const day = new Date(Number(ts) * 1000).toISOString().slice(0, 10);
+    if (!oldestRecent || day < oldestRecent) dates.add(day);
   }
 
   return [...dates].sort().reverse();

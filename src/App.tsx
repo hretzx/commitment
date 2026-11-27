@@ -145,7 +145,7 @@ function App() {
     if (lcResult.status === "fulfilled") {
       const dates = getLeetCodeAcceptedDates(lcResult.value);
       setLcDates(dates);
-      setLcCount(lcResult.value.length);
+      setLcCount(lcResult.value.recent.length);
     } else {
       setLcError("Could not load LeetCode data.");
     }
@@ -440,9 +440,9 @@ function App() {
               </div>
 
               <p className="data-disclaimer">
-                LeetCode currently provides only the 20 most recent accepted
-                submissions through this public query. Older activity and
-                personal-best calculations may be incomplete.
+                LeetCode history combines your recent accepted submissions with
+                LeetCode's yearly activity calendar. Older days may count any
+                submission, not only accepted ones.
               </p>
             </section>
           )}
